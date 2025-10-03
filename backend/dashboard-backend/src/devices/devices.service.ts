@@ -1,4 +1,7 @@
-
+//HANDLES LOGIC
+// Contains the business logic for devices.
+// Talks to database (PostgreSQL via Prisma/TypeORM).
+//Acts like the chef → does the actual cooking (logic/database work).
 import { Injectable } from '@nestjs/common';
 
 @Injectable()

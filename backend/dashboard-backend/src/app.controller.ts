@@ -1,3 +1,5 @@
+//A simple controller that handles the root route (/).
+//Usually used for testing or health checks.
 import { Controller, Get } from '@nestjs/common';
 import { AppService } from './app.service';
 

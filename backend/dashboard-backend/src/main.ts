@@ -1,3 +1,5 @@
+// IT IS THE ENTRY POINT OF NESTJS
+// THIS FILE IS LIKE THE ENGINE STARTER OF BACKEND 
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 

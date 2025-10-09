@@ -15,63 +15,115 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-interface ParameterOption{
-  value:string;
-  label:string;
-  color:string;
+
+// ✅ Define types for device and parameter data
+interface DeviceData {
+  deviceId: string;
+  time?: string;
+  BOD?: number;
+  COD?: number;
+  TSS?: number;
+  pH?: number;
+  Temp?: number;
+}
+
+interface ParameterOption {
+  value: string;
+  label: string;
+  color: string;
 }
 
 export default function Dashboard() {
-  const [data, setData] = useState<any[]>([]);
- 
-useEffect(() => {
-  fetch("http://localhost:4000/devices")
-    .then((res) => res.json())
-    .then((apiData) => {
-      console.log("API Response:", apiData);
-      setData(Array.isArray(apiData) ? apiData : apiData?.data ?? []);
-    })
-    .catch((err) => console.error("Error fetching device data:", err));
-}, []);
-
-const parameters: ParameterOption[] = [
-  { value: "BOD", label: "BOD", color: "#d3103a" },
-  { value: "COD", label: "COD", color: "#1450d3" },
-  { value: "TSS", label: "TSS", color: "#088837" },
-  { value: "pH", label: "pH", color: "#eb980a" },
-  { value: "Temp", label: "Temperature", color: "#852bda" },
-];
-
-
- const [selectedParams, setSelectedParams] = useState([parameters[0]]);
+  const [data, setData] = useState<DeviceData[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [selectedDevice, setSelectedDevice] = useState<string>("");
+  const [selectedParams, setSelectedParams] = useState<ParameterOption[]>([
+    { value: "BOD", label: "BOD", color: "#d3103a" },
+  ]);
+
   const Select = dynamic(() => import("react-select"), { ssr: false });
-  
+
+  // 🔁 Fetch data from backend every 5 seconds
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const res = await fetch("http://localhost:4000/devices");
+        const apiData = await res.json();
+        setData(Array.isArray(apiData) ? apiData : []);
+      } catch (err) {
+        console.error("Fetch error:", err);
+      }
+    };
+
+    fetchData();
+    const interval = setInterval(fetchData, 5000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Parameter list for multi-select
+  const parameters: ParameterOption[] = [
+    { value: "BOD", label: "BOD", color: "#d3103a" },
+    { value: "COD", label: "COD", color: "#1450d3" },
+    { value: "TSS", label: "TSS", color: "#088837" },
+    { value: "pH", label: "pH", color: "#eb980a" },
+    { value: "Temp", label: "Temperature", color: "#852bda" },
+  ];
+
+  // 🧠 Group latest data by deviceId
+  const latestDeviceData: [string, DeviceData][] = Object.entries(
+    data.reduce((acc, entry: DeviceData) => {
+      const { deviceId, time } = entry;
+      acc[deviceId] = acc[deviceId]
+        ? new Date(time ?? "") > new Date(acc[deviceId].time ?? "")
+          ? entry
+          : acc[deviceId]
+        : entry;
+      return acc;
+    }, {} as Record<string, DeviceData>)
+  );
+
+  // 🕒 Helper to check active/inactive devices
+  const getStatus = (lastTime?: string) => {
+    if (!lastTime) return "Inactive";
+    const diff = (Date.now() - new Date(lastTime).getTime()) / 1000;
+    return diff < 60 ? "Active" : "Inactive";
+  };
+
+  // 📄 Download CSV
   const handleDownloadCSV = () => {
+    if (!data || data.length === 0) {
+      alert("No data available to export!");
+      return;
+    }
+
     const headers = Object.keys(data[0]).join(",");
     const rows = data.map((row) => Object.values(row).join(","));
     const csv = [headers, ...rows].join("\n");
 
     const blob = new Blob([csv], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);
-
     const a = document.createElement("a");
     a.href = url;
-    a.download = "graph-data.csv";  
+    a.download = "graph-data.csv";
     a.click();
     window.URL.revokeObjectURL(url);
   };
 
-
+  // 📄 Download PDF
   const handleDownloadPDF = () => {
+    if (!data || data.length === 0) {
+      alert("No data available to export!");
+      return;
+    }
+
     const doc = new jsPDF();
     doc.setFontSize(16);
     doc.text("Graph Data Report", 20, 20);
-
     let y = 40;
+
     data.forEach((row) => {
       doc.text(
-        `${row.time} → BOD: ${row.BOD}, COD: ${row.COD}, TSS: ${row.TSS}, pH: ${row.pH}, Temp: ${row.Temp}`,
+        `${row.time ?? "N/A"} → BOD: ${row.BOD ?? "-"}, COD: ${row.COD ?? "-"}, TSS: ${row.TSS ?? "-"}, pH: ${row.pH ?? "-"}, Temp: ${row.Temp ?? "-"}`,
         20,
         y
       );
@@ -81,9 +133,20 @@ const parameters: ParameterOption[] = [
     doc.save("graph-data.pdf");
   };
 
+  // 🧮 Filter data for selected device
+  const filteredData = selectedDevice
+    ? data.filter((d) => d.deviceId === selectedDevice)
+    : data;
+
+  // 🕑 Format time for chart display
+  const processedData = filteredData.map((d) => ({
+    ...d,
+    time: d.time ? new Date(d.time).toLocaleTimeString() : "N/A",
+  }));
+
   return (
     <div className="flex min-h-screen bg-gray-100">
-
+      {/* Sidebar */}
       <aside className="w-60 bg-gray-900 text-white shadow-lg p-6">
         <div className="flex items-center mb-8">
           <Link href="/">
@@ -97,66 +160,97 @@ const parameters: ParameterOption[] = [
           </Link>
         </div>
         <nav className="space-y-4">
-          <Link href="/overview" className="text-2xl p-2 block hover:text-blue-400">
-            Overview
-          </Link>
-          <Link href="/devices" className="text-2xl p-2 block hover:text-blue-400">
-            Devices
-          </Link>
-          <Link href="/report" className="text-2xl p-2 block hover:text-blue-400">
-            Report
-          </Link>
-          <Link href="/alert" className="text-2xl p-2 block hover:text-blue-400">
-            Alert
-          </Link>
-          <Link href="/scheduling" className="text-2xl p-2 block hover:text-blue-400">
-            Scheduling
-          </Link>
-          <Link href="/recharge" className="text-2xl p-2 block hover:text-blue-400">
-            Recharge
-          </Link>
+          {["Overview", "Devices", "Report", "Alert", "Scheduling", "Recharge"].map(
+            (item) => (
+              <Link
+                key={item}
+                href={`/${item.toLowerCase()}`}
+                className="text-2xl p-2 block hover:text-blue-400"
+              >
+                {item}
+              </Link>
+            )
+          )}
         </nav>
       </aside>
 
-   
+      {/* Main Content */}
       <main className="flex-1 relative p-6">
-
         <header className="p-4 bg-gradient-to-r from-gray-300 to-gray-400 rounded-lg mb-6">
           <h2 className="text-3xl font-bold text-black">Dashboard</h2>
         </header>
-<p className="text-2xl mb-4 text-black">
-  Device Name: <span className="font-semibold">FT_5100042</span> | 
-  Last Data Received: {Array.isArray(data) && data.length > 0 ? data[data.length - 1].time : "N/A"}
-</p>
 
+        {/* Connected Devices */}
+        <p className="text-2xl mb-4 text-black font-semibold">
+          Connected Devices:
+        </p>
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+          {latestDeviceData.length > 0 ? (
+            latestDeviceData.map(([deviceId, device]) => {
+              const dev = device as DeviceData;
 
-  
-        <div className="mb-6 w-80">
-         <Select
-  isMulti
-  options={parameters}
-  value={selectedParams}
-  onChange={(selected) => setSelectedParams(selected as ParameterOption[])}
-  className="text-black"
-  styles={{
-    multiValueLabel: (base, props) => ({
-      ...base,
-      color: (props.data as ParameterOption).color,
-      fontWeight: "bold",
-    }),
-    option: (base, props) => ({
-      ...base,
-      color: (props.data as ParameterOption).color,
-    }),
-  }}
-/>
-
+              return (
+                <div
+                  key={deviceId}
+                  className="bg-white shadow-md rounded-lg p-4 border border-gray-200 hover:shadow-lg transition"
+                >
+                  <h4 className="text-xl font-semibold text-black mb-2">
+                    {deviceId}
+                  </h4>
+                  <p className="text-gray-700 text-lg">
+                    Last Updated:{" "}
+                    <span className="font-semibold">
+                      {dev.time
+                        ? new Date(dev.time).toLocaleString()
+                        : "No timestamp"}
+                    </span>
+                  </p>
+                  <span
+                    className={`inline-block mt-2 px-3 py-1 rounded-full text-sm font-semibold ${
+                      getStatus(dev.time) === "Active"
+                        ? "bg-green-200 text-green-800"
+                        : "bg-red-200 text-red-800"
+                    }`}
+                  >
+                    {getStatus(dev.time)}
+                  </span>
+                </div>
+              );
+            })
+          ) : (
+            <p className="text-lg text-gray-600">No device data available.</p>
+          )}
         </div>
 
-      
-        <div className="bg-white shadow rounded-lg p-6  relative">
        
+
+        {/* Parameter Selector */}
+        <div className="mb-6 w-80">
+          <Select
+            isMulti
+            options={parameters}
+            value={selectedParams}
+            onChange={(selected) =>
+              setSelectedParams(selected as ParameterOption[])
+            }
+            className="text-black"
+            styles={{
+              multiValueLabel: (base, props) => ({
+                ...base,
+                color: (props.data as ParameterOption).color,
+                fontWeight: "bold",
+              }),
+              option: (base, props) => ({
+                ...base,
+                color: (props.data as ParameterOption).color,
+              }),
+            }}
+          />
+        </div>
+
+        {/* Chart Section */}
+        <div className="bg-white shadow rounded-lg p-6 relative">
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-2xl font-semibold text-black">
               Data Variation with Time
@@ -173,46 +267,41 @@ const parameters: ParameterOption[] = [
                 <div className="absolute right-0 mt-2 w-44 bg-white border rounded shadow-md z-10">
                   <button
                     onClick={handleDownloadCSV}
-                    className=" w-full text-left text-black px-4 py-2 hover:bg-blue-300"
+                    className="w-full text-left text-black px-4 py-2 hover:bg-blue-300"
                   >
                     Download as CSV
                   </button>
-                   <button
+                  <button
                     onClick={handleDownloadPDF}
-                    className=" w-full text-left text-black px-4 py-2 hover:bg-blue-300"
+                    className="w-full text-left text-black px-4 py-2 hover:bg-blue-300"
                   >
                     Download as PDF
                   </button>
-           
                 </div>
               )}
             </div>
           </div>
 
-      
-            <ResponsiveContainer width="100%" height={400}>
-
-                 <LineChart data={data}>
-  <CartesianGrid strokeDasharray="3 3" />
-  <XAxis dataKey="time" />
-  <YAxis />
-  <Tooltip />
-  {selectedParams.map((param) => (
-    <Line
-      key={param.value}
-      type="natural"   
-      dataKey={param.value}
-      stroke={param.color}
-      strokeWidth={3}
-      dot={{ r:2 }}
-      activeDot={{ r: 6 }}
-    />
-  ))}
-</LineChart>
-
-</ResponsiveContainer>
-
-
+          {/* Recharts Line Graph */}
+          <ResponsiveContainer width="100%" height={400}>
+            <LineChart data={processedData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="time" />
+              <YAxis />
+              <Tooltip />
+              {selectedParams.map((param) => (
+                <Line
+                  key={param.value}
+                  type="natural"
+                  dataKey={param.value}
+                  stroke={param.color}
+                  strokeWidth={3}
+                  dot={{ r: 2 }}
+                  activeDot={{ r: 6 }}
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
         </div>
       </main>
     </div>

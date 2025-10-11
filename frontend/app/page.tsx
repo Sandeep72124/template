@@ -232,75 +232,32 @@ export default function Dashboard() {
             </select>
           </div>
         </div>
+{/* Parameter Selector */}
+<div className="mb-6 w-full md:w-1/2">
+  <label className="block text-lg font-semibold text-black mb-2">
+    Select Parameters:
+  </label>
+  <Select
+    isMulti
+    options={parameters}
+    value={selectedParams}
+    onChange={(selected: any) => setSelectedParams(selected || [])}
+    className="text-black"
+    styles={{
+      multiValueLabel: (base, props) => ({
+        ...base,
+        color: (props.data as ParameterOption).color,
+        fontWeight: "bold",
+      }),
+      option: (base, props) => ({
+        ...base,
+        color: (props.data as ParameterOption).color,
+      }),
+    }}
+  />
+</div>
 
-       
 
-        {/* Connected Devices */}
-        <p className="text-2xl mb-4 text-black font-semibold">Connected Devices:</p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
-          {searchedDevices.length > 0 ? (
-            searchedDevices.map(([deviceId, device]) => {
-              const dev = device as DeviceData;
-
-              return (
-                <div
-                  key={deviceId}
-                  className="bg-white shadow-md rounded-lg p-4 border border-gray-200 hover:shadow-lg transition"
-                >
-                  <h4 className="text-xl font-semibold text-black mb-2">
-                    {deviceId}
-                  </h4>
-                  <p className="text-gray-700 text-lg">
-                    Last Updated:{" "}
-                    <span className="font-semibold">
-                      {dev.time
-                        ? new Date(dev.time).toLocaleString()
-                        : "No timestamp"}
-                    </span>
-                  </p>
-                  <span
-                    className={`inline-block mt-2 px-3 py-1 rounded-full text-sm font-semibold ${
-                      getStatus(dev.time) === "Active"
-                        ? "bg-green-200 text-green-800"
-                        : "bg-red-200 text-red-800"
-                    }`}
-                  >
-                    {getStatus(dev.time)}
-                  </span>
-                </div>
-              );
-            })
-          ) : (
-            <p className="text-lg text-gray-600">No devices match your search.</p>
-          )}
-        </div>
-         {/* 🧮 Parameter Dropdown */}
-        <div className="mb-6 w-full md:w-1/2">
-          <label className="block text-lg font-semibold text-black mb-2">
-            Select Parameters:
-          </label>
-          <Select
-            isMulti
-            options={parameters}
-            value={selectedParams}
-            onChange={(selected) =>
-              setSelectedParams(selected as ParameterOption[])
-            }
-            className="text-black"
-            styles={{
-              multiValueLabel: (base, props) => ({
-                ...base,
-                color: (props.data as ParameterOption).color,
-                fontWeight: "bold",
-              }),
-              option: (base, props) => ({
-                ...base,
-                color: (props.data as ParameterOption).color,
-              }),
-            }}
-          />
-        </div>
 
         {/* Chart Section */}
         <div className="bg-white shadow rounded-lg p-6 relative">
@@ -339,7 +296,7 @@ export default function Dashboard() {
           <ResponsiveContainer width="100%" height={400}>
             <LineChart data={processedData}>
               <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="time" />
+              <XAxis  dataKey="time"/>
               <YAxis />
               <Tooltip />
               {selectedParams.map((param) => (
@@ -356,6 +313,115 @@ export default function Dashboard() {
             </LineChart>
           </ResponsiveContainer>
         </div>
+       
+{/* Connected Devices Table Section with Pagination */}
+<p className="text-2xl mb-4 text-black font-semibold">Connected Devices:</p>
+
+{(() => {
+  const itemsPerPage = 5;
+  const totalPages = Math.ceil(searchedDevices.length / itemsPerPage);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Slice the devices for current page
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const currentDevices = searchedDevices.slice(
+    startIndex,
+    startIndex + itemsPerPage
+  );
+
+  if (searchedDevices.length === 0) {
+    return (
+      <p className="text-lg text-gray-600 mb-6">
+        No devices match your search.
+      </p>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto bg-white rounded-lg shadow-md border border-gray-200 mb-6">
+      <table className="min-w-full divide-y divide-gray-200">
+        <thead className="bg-gray-100">
+          <tr>
+            <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 uppercase tracking-wider">
+              Device ID
+            </th>
+            <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 uppercase tracking-wider">
+              Last Updated
+            </th>
+            <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700 uppercase tracking-wider">
+              Status
+            </th>
+          </tr>
+        </thead>
+        <tbody className="bg-white divide-y divide-gray-200">
+          {currentDevices.map(([deviceId, device]) => {
+            const dev = device as DeviceData;
+            const status = getStatus(dev.time);
+            return (
+              <tr
+                key={deviceId}
+                className="hover:bg-gray-50 cursor-pointer transition"
+                onClick={() => setSelectedDevice(deviceId)}
+              >
+                <td className="px-6 py-4 whitespace-nowrap text-black text-lg font-medium">
+                  {deviceId}
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap text-gray-700">
+                  {dev.time
+                    ? new Date(dev.time).toLocaleString()
+                    : "No timestamp"}
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap">
+                  <span
+                    className={`px-3 py-1 rounded-full text-sm font-semibold ${
+                      status === "Active"
+                        ? "bg-green-200 text-green-800"
+                        : "bg-red-200 text-red-800"
+                    }`}
+                  >
+                    {status}
+                  </span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {/* Pagination Controls */}
+      <div className="flex justify-between items-center p-4 bg-gray-50 border-t">
+        <button
+          onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
+          disabled={currentPage === 1}
+          className={`px-4 py-2 rounded-md text-sm font-semibold ${
+            currentPage === 1
+              ? "bg-gray-200 text-gray-500 cursor-not-allowed"
+              : "bg-blue-600 text-white hover:bg-blue-700"
+          }`}
+        >
+          ← Previous
+        </button>
+
+        <span className="text-gray-700 text-lg font-semibold">
+          Page {currentPage} of {totalPages}
+        </span>
+
+        <button
+          onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
+          disabled={currentPage === totalPages}
+          className={`px-4 py-2 rounded-md text-sm font-semibold ${
+            currentPage === totalPages
+              ? "bg-gray-200 text-gray-500 cursor-not-allowed"
+              : "bg-blue-600 text-white hover:bg-blue-700"
+          }`}
+        >
+          Next →
+        </button>
+      </div>
+    </div>
+  );
+})()}
+
       </main>
     </div>
   );

@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { MoreVertical } from "lucide-react";
+import { MoreVertical, Search } from "lucide-react";
 import jsPDF from "jspdf";
 import dynamic from "next/dynamic";
 import {
@@ -16,7 +16,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-// ✅ Define types for device and parameter data
+// ✅ Define types
 interface DeviceData {
   deviceId: string;
   time?: string;
@@ -25,6 +25,7 @@ interface DeviceData {
   TSS?: number;
   pH?: number;
   Temp?: number;
+  RSSI?: number;
 }
 
 interface ParameterOption {
@@ -37,18 +38,20 @@ export default function Dashboard() {
   const [data, setData] = useState<DeviceData[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedDevice, setSelectedDevice] = useState<string>("");
+  const [searchTerm, setSearchTerm] = useState<string>("");
   const [selectedParams, setSelectedParams] = useState<ParameterOption[]>([
     { value: "BOD", label: "BOD", color: "#d3103a" },
   ]);
 
   const Select = dynamic(() => import("react-select"), { ssr: false });
 
-  // 🔁 Fetch data from backend every 5 seconds
+  // ✅ Fetch data from backend every 15 seconds
   useEffect(() => {
     const fetchData = async () => {
       try {
         const res = await fetch("http://localhost:4000/devices");
         const apiData = await res.json();
+        console.log("📡 API Response:", apiData);
         setData(Array.isArray(apiData) ? apiData : []);
       } catch (err) {
         console.error("Fetch error:", err);
@@ -56,20 +59,18 @@ export default function Dashboard() {
     };
 
     fetchData();
-    const interval = setInterval(fetchData, 5000);
+    const interval = setInterval(fetchData, 15000);
     return () => clearInterval(interval);
   }, []);
 
-  // Parameter list for multi-select
-  const parameters: ParameterOption[] = [
-    { value: "BOD", label: "BOD", color: "#d3103a" },
-    { value: "COD", label: "COD", color: "#1450d3" },
-    { value: "TSS", label: "TSS", color: "#088837" },
-    { value: "pH", label: "pH", color: "#eb980a" },
-    { value: "Temp", label: "Temperature", color: "#852bda" },
-  ];
+  // 🕒 Determine Active / Inactive
+  const getStatus = (lastTime?: string) => {
+    if (!lastTime) return "Inactive";
+    const diff = (Date.now() - new Date(lastTime).getTime()) / 1000;
+    return diff < 60 ? "Active" : "Inactive";
+  };
 
-  // 🧠 Group latest data by deviceId
+  // 🧠 Latest entry per device
   const latestDeviceData: [string, DeviceData][] = Object.entries(
     data.reduce((acc, entry: DeviceData) => {
       const { deviceId, time } = entry;
@@ -82,24 +83,30 @@ export default function Dashboard() {
     }, {} as Record<string, DeviceData>)
   );
 
-  // 🕒 Helper to check active/inactive devices
-  const getStatus = (lastTime?: string) => {
-    if (!lastTime) return "Inactive";
-    const diff = (Date.now() - new Date(lastTime).getTime()) / 1000;
-    return diff < 60 ? "Active" : "Inactive";
-  };
+  // 🧮 Count active vs inactive
+  const activeCount = latestDeviceData.filter(
+    ([, device]) => getStatus(device.time) === "Active"
+  ).length;
 
-  // 📄 Download CSV
+  const inactiveCount = latestDeviceData.filter(
+    ([, device]) => getStatus(device.time) === "Inactive"
+  ).length;
+
+  // 🎨 Parameters for dropdown
+  const parameters: ParameterOption[] = [
+    { value: "BOD", label: "BOD", color: "#d3103a" },
+    { value: "COD", label: "COD", color: "#1450d3" },
+    { value: "TSS", label: "TSS", color: "#088837" },
+    { value: "pH", label: "pH", color: "#eb980a" },
+    { value: "Temp", label: "Temperature", color: "#852bda" },
+  ];
+
+  // 🧾 Export CSV
   const handleDownloadCSV = () => {
-    if (!data || data.length === 0) {
-      alert("No data available to export!");
-      return;
-    }
-
+    if (!data.length) return alert("No data available!");
     const headers = Object.keys(data[0]).join(",");
-    const rows = data.map((row) => Object.values(row).join(","));
+    const rows = data.map((r) => Object.values(r).join(","));
     const csv = [headers, ...rows].join("\n");
-
     const blob = new Blob([csv], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -109,36 +116,35 @@ export default function Dashboard() {
     window.URL.revokeObjectURL(url);
   };
 
-  // 📄 Download PDF
+  // 🧾 Export PDF
   const handleDownloadPDF = () => {
-    if (!data || data.length === 0) {
-      alert("No data available to export!");
-      return;
-    }
-
+    if (!data.length) return alert("No data available!");
     const doc = new jsPDF();
     doc.setFontSize(16);
     doc.text("Graph Data Report", 20, 20);
     let y = 40;
-
-    data.forEach((row) => {
+    data.forEach((r) => {
       doc.text(
-        `${row.time ?? "N/A"} → BOD: ${row.BOD ?? "-"}, COD: ${row.COD ?? "-"}, TSS: ${row.TSS ?? "-"}, pH: ${row.pH ?? "-"}, Temp: ${row.Temp ?? "-"}`,
+        `${r.time ?? "N/A"} → BOD: ${r.BOD ?? "-"}, COD: ${r.COD ?? "-"}, TSS: ${r.TSS ?? "-"}, pH: ${r.pH ?? "-"}, Temp: ${r.Temp ?? "-"}`,
         20,
         y
       );
       y += 10;
     });
-
     doc.save("graph-data.pdf");
   };
 
-  // 🧮 Filter data for selected device
+  // 🔍 Filter devices by ID search
+  const searchedDevices = latestDeviceData.filter(([id]) =>
+    id.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  // 🧮 Filter selected device data for chart
   const filteredData = selectedDevice
     ? data.filter((d) => d.deviceId === selectedDevice)
     : data;
 
-  // 🕑 Format time for chart display
+  // 🕒 Format time for chart display
   const processedData = filteredData.map((d) => ({
     ...d,
     time: d.time ? new Date(d.time).toLocaleTimeString() : "N/A",
@@ -176,18 +182,65 @@ export default function Dashboard() {
 
       {/* Main Content */}
       <main className="flex-1 relative p-6">
+        {/* Header */}
         <header className="p-4 bg-gradient-to-r from-gray-300 to-gray-400 rounded-lg mb-6">
           <h2 className="text-3xl font-bold text-black">Dashboard</h2>
         </header>
 
+        {/* Summary Boxes */}
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <div className="bg-green-100 border-l-4 border-green-600 rounded-lg p-4 shadow-md hover:scale-105 transform transition-all duration-300">
+            <h3 className="text-lg font-semibold text-green-800">Active Devices</h3>
+            <p className="text-3xl font-bold text-green-700 mt-2">{activeCount}</p>
+          </div>
+          <div className="bg-red-100 border-l-4 border-red-600 rounded-lg p-4 shadow-md hover:scale-105 transform transition-all duration-300">
+            <h3 className="text-lg font-semibold text-red-800">Inactive Devices</h3>
+            <p className="text-3xl font-bold text-red-700 mt-2">{inactiveCount}</p>
+          </div>
+        </div>
+
+        {/* Search & Device Selector */}
+        <div className="flex flex-col md:flex-row md:items-center gap-6 mb-6">
+          {/* 🔍 Search box */}
+          <div className="flex items-center gap-3 w-full md:w-1/2 bg-white shadow-md rounded-lg p-3 border border-gray-200">
+            <Search size={20} className="text-gray-500" />
+            <input
+              type="text"
+              placeholder="Search device by ID..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="flex-1 outline-none text-black text-lg"
+            />
+          </div>
+
+          {/* 📱 Device Dropdown */}
+          <div className="w-full md:w-1/2">
+            <label className="block text-lg font-semibold text-black mb-2">
+              Select Device:
+            </label>
+            <select
+              className="border p-2 rounded-md w-full text-black"
+              value={selectedDevice}
+              onChange={(e) => setSelectedDevice(e.target.value)}
+            >
+              <option value="">All Devices</option>
+              {[...new Set(data.map((d) => d.deviceId))].map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+       
+
         {/* Connected Devices */}
-        <p className="text-2xl mb-4 text-black font-semibold">
-          Connected Devices:
-        </p>
+        <p className="text-2xl mb-4 text-black font-semibold">Connected Devices:</p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
-          {latestDeviceData.length > 0 ? (
-            latestDeviceData.map(([deviceId, device]) => {
+          {searchedDevices.length > 0 ? (
+            searchedDevices.map(([deviceId, device]) => {
               const dev = device as DeviceData;
 
               return (
@@ -219,14 +272,14 @@ export default function Dashboard() {
               );
             })
           ) : (
-            <p className="text-lg text-gray-600">No device data available.</p>
+            <p className="text-lg text-gray-600">No devices match your search.</p>
           )}
         </div>
-
-       
-
-        {/* Parameter Selector */}
-        <div className="mb-6 w-80">
+         {/* 🧮 Parameter Dropdown */}
+        <div className="mb-6 w-full md:w-1/2">
+          <label className="block text-lg font-semibold text-black mb-2">
+            Select Parameters:
+          </label>
           <Select
             isMulti
             options={parameters}
@@ -292,7 +345,7 @@ export default function Dashboard() {
               {selectedParams.map((param) => (
                 <Line
                   key={param.value}
-                  type="natural"
+                  type="monotone"
                   dataKey={param.value}
                   stroke={param.color}
                   strokeWidth={3}

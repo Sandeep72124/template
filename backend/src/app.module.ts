@@ -1,30 +1,26 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule } from '@nestjs/config';
 import { DevicesModule } from './devices/devices.module';
 import { DeviceData } from './devices/device.entity';
-import { MqttService } from './mqtt/mqtt.service'; // ✅ added MQTT service
+import { MqttService } from './devices/mqtt.service';
 
 @Module({
   imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
     TypeOrmModule.forRoot({
       type: 'postgres',
-      host: 'localhost', // or your server IP if using from another machine
+      host: 'localhost',
       port: 5432,
       username: 'postgres',
       password: 'admin',
       database: 'iotdb',
       entities: [DeviceData],
-      synchronize: true, // ✅ auto table creation for dev only
+      synchronize: true,
     }),
-
-    // ✅ import devices module for /devices route
-    DevicesModule,
-
-    // ✅ register repository for MQTT service usage
     TypeOrmModule.forFeature([DeviceData]),
+    DevicesModule,
   ],
-
-  // ✅ add providers so NestJS runs MQTT subscriber
   providers: [MqttService],
 })
 export class AppModule {}
